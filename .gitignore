@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.steady-tide-state.json
+.steady-tide-STOP
+*.log
+*private*.json
+.env
