@@ -295,9 +295,12 @@ class TideBot:
                     self.state["entries"].pop(symbol, None)
                     self._save_state()
                 return
-            # second tranche only into a deeper sag, never averaging a stop
-            if (entry["tranches"] < MAX_TRANCHES
-                    and dev < ADD_DEV * scale and ret > STOP_RET / 2):
+            # deeper tranches only into a deeper sag, never averaging a
+            # stop; the shortfall step allows a third tranche
+            cap = MAX_TRANCHES + 1 if open_gate else MAX_TRANCHES
+            add_at = ADD_DEV * scale * entry["tranches"]
+            if (entry["tranches"] < cap
+                    and dev < add_at and ret > STOP_RET / 2):
                 if self.place(symbol, "buy", notional=TRANCHE_USD,
                               reason="add_tranche"):
                     n = entry["tranches"]
