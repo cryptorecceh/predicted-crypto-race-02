@@ -29,7 +29,9 @@ purpose:
 - **Rails**: daily kill switch flattens and halts at -0.25% equity;
   everything flattens 30 minutes before the deadline; a pre-committed
   schedule relaxes entry thresholds late in the race only if fills are
-  short of the 10-fill minimum. Every order is tagged
+  short of the 10-fill minimum (at the last step the trend gate opens at
+  half size, so a one-way downtrend cannot starve the minimum). Every
+  order is tagged
   `mf1.<commit8>.<n>`; every decision is logged as JSON lines.
 - Parameters were frozen before the live run and are not retuned after
   losses.

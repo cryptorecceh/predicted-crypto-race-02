@@ -48,8 +48,11 @@ FLATTEN_AT = "2026-12-22T20:45:00Z"   # 30 min before the race deadline
 DEADLINE = "2026-12-22T21:15:00Z"
 # Pre-committed fill-shortfall schedule: if the tape shows fewer than 10
 # fills late in the race, dip thresholds scale down by these factors at
-# these times. Written down before launch so it is a rule, not a panic.
-SHORTFALL = [("2026-12-22T14:15:00Z", 0.6), ("2026-12-22T17:15:00Z", 0.35)]
+# these times, and at the last step the trend gate also opens (half-size
+# tranches, same stop) so a one-way downtrend cannot starve the fill
+# minimum. Written down before launch so it is a rule, not a panic.
+SHORTFALL = [("2026-12-22T14:15:00Z", 0.6, False),
+             ("2026-12-22T17:15:00Z", 0.35, True)]
 
 STATE_PATH = Path(os.environ.get(
     "BOT_STATE", str(Path.home() / ".steady-tide-state.json")))
@@ -223,12 +226,13 @@ class TideBot:
         self._save_state()
 
     def entry_scale(self):
-        scale = 1.0
+        """(dev scale, trend gate open?) from the shortfall schedule."""
+        scale, open_gate = 1.0, False
         if self.state["fills"] < 10:
-            for when, factor in SHORTFALL:
+            for when, factor, opens in SHORTFALL:
                 if utcnow() >= parse_ts(when):
-                    scale = factor
-        return scale
+                    scale, open_gate = factor, opens
+        return scale, open_gate
 
     def cycle(self):
         account = self.api.account()
@@ -257,15 +261,16 @@ class TideBot:
         if self.state["halted_day"] == today:
             return True
 
-        scale = self.entry_scale()
+        scale, open_gate = self.entry_scale()
         for symbol in SYMBOLS:
             try:
-                self._symbol_step(symbol, positions.get(symbol), scale)
+                self._symbol_step(symbol, positions.get(symbol),
+                                  scale, open_gate)
             except Exception as exc:
                 log("symbol_error", symbol=symbol, error=str(exc))
         return True
 
-    def _symbol_step(self, symbol, pos, scale):
+    def _symbol_step(self, symbol, pos, scale, open_gate=False):
         closes = coinbase_hourly(symbol)
         if len(closes) < EMA_SLOW + 30:
             log("skip_short_history", symbol=symbol, bars=len(closes))
@@ -311,11 +316,13 @@ class TideBot:
             self._save_state()
             return
 
-        calm_uptrend = (tide > regime and vol < VOL_GATE
-                        and spot > regime * (1.0 - FREEFALL))
-        if calm_uptrend and dev < ENTRY_DEV * scale:
-            if self.place(symbol, "buy", notional=TRANCHE_USD,
-                          reason="dip_entry"):
+        calm = (vol < VOL_GATE and spot > regime * (1.0 - FREEFALL))
+        trend_ok = tide > regime or open_gate
+        if calm and trend_ok and dev < ENTRY_DEV * scale:
+            size = TRANCHE_USD if tide > regime else TRANCHE_USD / 2.0
+            if self.place(symbol, "buy", notional=size,
+                          reason="dip_entry" if tide > regime
+                          else "dip_entry_shortfall"):
                 self.state["entries"][symbol] = {
                     "avg_price": spot, "tranches": 1,
                     "first_ts": utcnow().timestamp()}
